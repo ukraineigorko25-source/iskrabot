@@ -11,6 +11,7 @@ load_dotenv()
 
 # Вкажіть свій Discord ID (засновника бота)
 OWNER_ID = 123456789012345678
+BOT_VERSION = "V8.0 🌱"
 
 intents = discord.Intents.default()
 intents.message_content = True
@@ -28,9 +29,23 @@ def is_bot_owner(interaction: discord.Interaction) -> bool:
   )
 
 
+async def send_dm_safe(user: discord.abc.User, embed: discord.Embed):
+  """Безпечно надсилає ПП користувачу, не ламаючи команду при закритих ПП."""
+  try:
+    await user.send(embed=embed)
+  except Exception:
+    pass
+
+
 @bot.event
 async def on_ready():
-  print(f"Бот {bot.user} успішно запущений і готовий до роботи!")
+  print(f"Бот {bot.user} ({BOT_VERSION}) успішно запущений і готовий до роботи!")
+  try:
+    activity = discord.CustomActivity(name=f"{BOT_VERSION} • UA Life RP")
+    await bot.change_presence(activity=activity)
+  except Exception as e:
+    print(f"Не вдалося встановити статус: {e}")
+
   try:
     synced = await bot.tree.sync()
     print(f"Синхронізовано слеш-команд: {len(synced)}")
@@ -56,14 +71,14 @@ async def sync_commands(interaction: discord.Interaction):
 
   await interaction.response.defer(ephemeral=True)
   try:
-    # Очищаємо локальні/гільдійні старі команди та синхронізуємо актуальний список
     bot.tree.clear_commands(guild=interaction.guild)
     await bot.tree.sync(guild=interaction.guild)
 
     synced = await bot.tree.sync()
     await interaction.followup.send(
-        f"✅ Команди оновлено! Активних команд у боті: **{len(synced)}**. "
-        "Якщо в Discord ще видно старі — перезапусти клієнт Discord (Ctrl+R або перезахід).",
+        f"✅ Команди оновлено ({BOT_VERSION})! Активних команд у боті:"
+        f" **{len(synced)}**. Якщо в Discord ще видно старі — перезапусти"
+        " клієнт Discord.",
         ephemeral=True,
     )
   except Exception as e:
@@ -160,17 +175,10 @@ class TicketFeedbackView(discord.ui.View):
         name="👤 Створив", value=self.ticket_author.mention, inline=True
     )
     embed.add_field(name="⭐ Оцінка", value=rating, inline=True)
-    embed.set_footer(text="Архів логів безпеки Varta UA")
+    embed.set_footer(text=f"Архів логів безпеки Varta UA • {BOT_VERSION}")
 
-    try:
-      await self.ticket_author.send(embed=embed)
-    except Exception:
-      pass
-
-    try:
-      await interaction.user.send(embed=embed)
-    except Exception:
-      pass
+    await send_dm_safe(self.ticket_author, embed)
+    await send_dm_safe(interaction.user, embed)
 
   @discord.ui.button(
       label="Відмінно ⭐", style=discord.ButtonStyle.green, custom_id="rate_5"
@@ -362,7 +370,7 @@ async def report(interaction: discord.Interaction, *, reason: str):
 
 
 # ==========================================
-# 5. КОМАНДИ МОДЕРАЦІЇ ТА ЗНЯТТЯ ПОКАРАНЬ
+# 5. КОМАНДИ МОДЕРАЦІЇ З ПП ТА ЛОГАМИ
 # ==========================================
 
 
@@ -375,6 +383,17 @@ async def ban(
     reason: str = "Причина не вказана",
 ):
   try:
+    dm_embed = discord.Embed(
+        title="🔨 Вас було заблоковано",
+        color=discord.Color.red(),
+    )
+    dm_embed.add_field(name="Сервер", value=interaction.guild.name, inline=False)
+    dm_embed.add_field(
+        name="Модератор", value=interaction.user.mention, inline=True
+    )
+    dm_embed.add_field(name="Причина", value=reason, inline=False)
+    await send_dm_safe(member, dm_embed)
+
     await member.ban(reason=reason)
     await interaction.response.send_message(
         f"✅ Користувача {member.mention} успішно забанено.", ephemeral=True
@@ -437,6 +456,21 @@ async def mute(
       return
     until = discord.utils.utcnow() + datetime.timedelta(minutes=minutes)
     await member.timeout(until, reason=reason)
+
+    dm_embed = discord.Embed(
+        title="🔇 Вам видано мут",
+        color=discord.Color.orange(),
+    )
+    dm_embed.add_field(name="Сервер", value=interaction.guild.name, inline=False)
+    dm_embed.add_field(
+        name="Модератор", value=interaction.user.mention, inline=True
+    )
+    dm_embed.add_field(
+        name="Тривалість", value=f"{minutes} хв.", inline=True
+    )
+    dm_embed.add_field(name="Причина", value=reason, inline=False)
+    await send_dm_safe(member, dm_embed)
+
     await interaction.response.send_message(
         f"🔇 Учаснику {member.mention} видано мут на {minutes} хв.",
         ephemeral=True,
@@ -490,6 +524,19 @@ async def warn(
   warnings_db[user_id].append(reason)
 
   count = len(warnings_db[user_id])
+
+  dm_embed = discord.Embed(
+      title="⚠️ Вам видано попередження",
+      color=discord.Color.yellow(),
+  )
+  dm_embed.add_field(name="Сервер", value=interaction.guild.name, inline=False)
+  dm_embed.add_field(
+      name="Модератор", value=interaction.user.mention, inline=True
+  )
+  dm_embed.add_field(name="Всього варнів", value=str(count), inline=True)
+  dm_embed.add_field(name="Причина", value=reason, inline=False)
+  await send_dm_safe(member, dm_embed)
+
   await interaction.response.send_message(
       f"⚠️ Учаснику {member.mention} видано попередження (всього: {count}).",
       ephemeral=True,
