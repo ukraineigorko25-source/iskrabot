@@ -1,12 +1,16 @@
+import asyncio
+import datetime
 import os
 import discord
 from discord import app_commands
 from discord.ext import commands
 from dotenv import load_dotenv
-from google import genai
 
 # Завантажуємо змінні середовища з файлу .env
 load_dotenv()
+
+# Вкажіть свій Discord ID (засновника бота)
+OWNER_ID = 123456789012345678
 
 intents = discord.Intents.default()
 intents.message_content = True
@@ -16,8 +20,9 @@ bot = commands.Bot(command_prefix="!", intents=intents)
 
 warnings_db = {}
 
-# Ініціалізація клієнта Gemini з актуальною моделлю
-gemini_client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
+
+def is_bot_owner(interaction: discord.Interaction) -> bool:
+  return interaction.user.id == OWNER_ID or interaction.user.id == interaction.guild.owner_id
 
 
 @bot.event
@@ -27,7 +32,7 @@ async def on_ready():
     synced = await bot.tree.sync()
     print(f"Синхронізовано слеш-команд: {len(synced)}")
   except Exception as e:
-    print(e)
+    print(f"Помилка синхронізації: {e}")
 
 
 # ==========================================
@@ -111,40 +116,74 @@ class TicketFeedbackView(discord.ui.View):
         title="🔒 Закритий тікет — Звіт та Оцінка",
         color=discord.Color.blurple(),
     )
-    embed.add_field(name="📁 Назва тікета", value=self.channel_name, inline=False)
-    embed.add_field(name="👤 Створив", value=self.ticket_author.mention, inline=True)
+    embed.add_field(
+        name="📁 Назва тікета", value=self.channel_name, inline=False
+    )
+    embed.add_field(
+        name="👤 Створив", value=self.ticket_author.mention, inline=True
+    )
     embed.add_field(name="⭐ Оцінка", value=rating, inline=True)
     embed.set_footer(text="Архів логів безпеки Varta UA")
 
-    # Надсилаємо гравцю в ЛС
     try:
       await self.ticket_author.send(embed=embed)
     except Exception:
       pass
 
-    # Надсилаємо модератору, який закрив, у ЛС
     try:
       await interaction.user.send(embed=embed)
     except Exception:
       pass
 
-  @discord.ui.button(label="Відмінно ⭐", style=discord.ButtonStyle.green, custom_id="rate_5")
-  async def rate_great(self, interaction: discord.Interaction, button: discord.ui.Button):
+  @discord.ui.button(
+      label="Відмінно ⭐", style=discord.ButtonStyle.green, custom_id="rate_5"
+  )
+  async def rate_great(
+      self, interaction: discord.Interaction, button: discord.ui.Button
+  ):
     await self.send_log_to_dm("Відмінно ⭐", interaction)
-    await interaction.response.send_message("Дякуємо за оцінку! Канал буде видалено.", ephemeral=True)
-    await interaction.channel.delete()
+    await interaction.response.send_message(
+        "Дякуємо за оцінку! Канал буде видалено.", ephemeral=True
+    )
+    await asyncio.sleep(2)
+    try:
+      await interaction.channel.delete()
+    except Exception:
+      pass
 
-  @discord.ui.button(label="Середньо ⚡", style=discord.ButtonStyle.blurple, custom_id="rate_3")
-  async def rate_mid(self, interaction: discord.Interaction, button: discord.ui.Button):
+  @discord.ui.button(
+      label="Середньо ⚡",
+      style=discord.ButtonStyle.blurple,
+      custom_id="rate_3",
+  )
+  async def rate_mid(
+      self, interaction: discord.Interaction, button: discord.ui.Button
+  ):
     await self.send_log_to_dm("Середньо ⚡", interaction)
-    await interaction.response.send_message("Дякуємо за відгук! Канал буде видалено.", ephemeral=True)
-    await interaction.channel.delete()
+    await interaction.response.send_message(
+        "Дякуємо за відгук! Канал буде видалено.", ephemeral=True
+    )
+    await asyncio.sleep(2)
+    try:
+      await interaction.channel.delete()
+    except Exception:
+      pass
 
-  @discord.ui.button(label="Погано ❌", style=discord.ButtonStyle.red, custom_id="rate_1")
-  async def rate_bad(self, interaction: discord.Interaction, button: discord.ui.Button):
+  @discord.ui.button(
+      label="Погано ❌", style=discord.ButtonStyle.red, custom_id="rate_1"
+  )
+  async def rate_bad(
+      self, interaction: discord.Interaction, button: discord.ui.Button
+  ):
     await self.send_log_to_dm("Погано ❌", interaction)
-    await interaction.response.send_message("Дякуємо за відгук! Канал буде видалено.", ephemeral=True)
-    await interaction.channel.delete()
+    await interaction.response.send_message(
+        "Дякуємо за відгук! Канал буде видалено.", ephemeral=True
+    )
+    await asyncio.sleep(2)
+    try:
+      await interaction.channel.delete()
+    except Exception:
+      pass
 
 
 class TicketManageView(discord.ui.View):
@@ -174,7 +213,9 @@ class TicketManageView(discord.ui.View):
   async def transfer_mod(
       self, interaction: discord.Interaction, button: discord.ui.Button
   ):
-    role = discord.utils.get(interaction.guild.roles, name="Команда Модерації (Discord)")
+    role = discord.utils.get(
+        interaction.guild.roles, name="Команда Модерації (Discord)"
+    )
     role_mention = role.mention if role else "@Команда Модерації (Discord)"
     await interaction.response.send_message(
         f"📢 Тікет передано до складу модерації: {role_mention}"
@@ -204,12 +245,13 @@ class TicketManageView(discord.ui.View):
   async def close_ticket(
       self, interaction: discord.Interaction, button: discord.ui.Button
   ):
-    # Шукаємо автора тікета за назвою каналу або беремо interaction.user для прикладу
-    feedback_view = TicketFeedbackView(ticket_author=interaction.user, channel_name=interaction.channel.name)
+    feedback_view = TicketFeedbackView(
+        ticket_author=interaction.user, channel_name=interaction.channel.name
+    )
     await interaction.response.send_message(
         "🔒 **Тікет закрито.** Оберіть оцінку роботи модерації нижче:",
         view=feedback_view,
-        ephemeral=False
+        ephemeral=False,
     )
 
 
@@ -234,6 +276,7 @@ async def setup_tickets(interaction: discord.Interaction):
 # ==========================================
 # 3. ДОПОМІЖНА ФУНКЦІЯ ЛОГУВАННЯ ПОКАРАНЬ
 # ==========================================
+
 
 async def send_punishment_log(guild: discord.Guild, text: str):
   """Надсилає лог покарання у канал 'видача-покарань'"""
@@ -271,7 +314,9 @@ async def report(interaction: discord.Interaction, *, reason: str):
   embed.add_field(name="Причина / Ситуація", value=reason, inline=False)
   embed.set_footer(text="Модератори отримали сповіщення.")
 
-  role = discord.utils.get(interaction.guild.roles, name="Команда Модерації (Discord)")
+  role = discord.utils.get(
+      interaction.guild.roles, name="Команда Модерації (Discord)"
+  )
   role_mention = role.mention if role else "@Команда Модерації (Discord)"
 
   await interaction.channel.send(
@@ -280,7 +325,7 @@ async def report(interaction: discord.Interaction, *, reason: str):
 
 
 # ==========================================
-# 5. КОМАНДИ МОДЕРАЦІЇ З ЛОГАМИ
+# 5. КОМАНДИ МОДЕРАЦІЇ ТА ЗНЯТТЯ ПОКАРАНЬ
 # ==========================================
 
 
@@ -297,7 +342,10 @@ async def ban(
     await interaction.response.send_message(
         f"✅ Користувача {member.mention} успішно забанено.", ephemeral=True
     )
-    log_text = f"🔨 Модератор {interaction.user.mention} забанив {member.mention}.\n📝 **Причина:** {reason}"
+    log_text = (
+        f"🔨 Модератор {interaction.user.mention} забанив {member.mention}.\n📝"
+        f" **Причина:** {reason}"
+    )
     await send_punishment_log(interaction.guild, log_text)
   except Exception as e:
     await interaction.response.send_message(
@@ -305,7 +353,37 @@ async def ban(
     )
 
 
-@bot.tree.command(name="mute", description="Видати тайм-аут учаснику")
+@bot.tree.command(name="unban", description="Розбанити користувача за ID")
+@app_commands.default_permissions(ban_members=True)
+async def unban(
+    interaction: discord.Interaction,
+    user_id: str,
+    *,
+    reason: str = "Причина не вказана",
+):
+  try:
+    uid = int(user_id.strip())
+    user = await bot.fetch_user(uid)
+    await interaction.guild.unban(user, reason=reason)
+    await interaction.response.send_message(
+        f"✅ Користувача **{user}** (`{uid}`) розбанено.", ephemeral=True
+    )
+    log_text = (
+        f"🔓 Модератор {interaction.user.mention} зняв бан з **{user}**"
+        f" (`{uid}`).\n📝 **Причина:** {reason}"
+    )
+    await send_punishment_log(interaction.guild, log_text)
+  except ValueError:
+    await interaction.response.send_message(
+        "❌ Вкажіть коректний числовий ID користувача.", ephemeral=True
+    )
+  except Exception as e:
+    await interaction.response.send_message(
+        f"❌ Не вдалося зняти бан: `{e}`", ephemeral=True
+    )
+
+
+@bot.tree.command(name="mute", description="Видати тайм-аут (мут) учаснику")
 @app_commands.default_permissions(moderate_members=True)
 async def mute(
     interaction: discord.Interaction,
@@ -314,22 +392,51 @@ async def mute(
     *,
     reason: str = "Причина не вказана",
 ):
-  duration = discord.utils.utcnow() + discord.timedelta(minutes=minutes)
-  await member.timeout(duration, reason=reason)
-  await interaction.response.send_message(
-      f"🔇 Учаснику {member.mention} видано мут на {minutes} хв.", ephemeral=True
-  )
-  log_text = f"🔨 Модератор {interaction.user.mention} замутив {member.mention} на **{minutes} хв.**\n📝 **Причина:** {reason}"
-  await send_punishment_log(interaction.guild, log_text)
+  try:
+    if minutes <= 0:
+      await interaction.response.send_message(
+          "❌ Кількість хвилин має бути більшою за 0.", ephemeral=True
+      )
+      return
+    until = discord.utils.utcnow() + datetime.timedelta(minutes=minutes)
+    await member.timeout(until, reason=reason)
+    await interaction.response.send_message(
+        f"🔇 Учаснику {member.mention} видано мут на {minutes} хв.",
+        ephemeral=True,
+    )
+    log_text = (
+        f"🔨 Модератор {interaction.user.mention} замутив {member.mention} на"
+        f" **{minutes} хв.**\n📝 **Причина:** {reason}"
+    )
+    await send_punishment_log(interaction.guild, log_text)
+  except Exception as e:
+    await interaction.response.send_message(
+        f"❌ Не вдалося видати мут: `{e}`", ephemeral=True
+    )
 
 
-@bot.tree.command(name="unmute", description="Зняти тайм-аут з учасника")
+@bot.tree.command(name="unmute", description="Зняти тайм-аут (мут) з учасника")
 @app_commands.default_permissions(moderate_members=True)
-async def unmute(interaction: discord.Interaction, member: discord.Member):
-  await member.timeout(None)
-  await interaction.response.send_message(
-      f"🔊 Знято мут з користувача {member.mention}.", ephemeral=True
-  )
+async def unmute(
+    interaction: discord.Interaction,
+    member: discord.Member,
+    *,
+    reason: str = "Причина не вказана",
+):
+  try:
+    await member.timeout(None, reason=reason)
+    await interaction.response.send_message(
+        f"🔊 Знято мут з користувача {member.mention}.", ephemeral=True
+    )
+    log_text = (
+        f"🔊 Модератор {interaction.user.mention} зняв мут з"
+        f" {member.mention}.\n📝 **Причина:** {reason}"
+    )
+    await send_punishment_log(interaction.guild, log_text)
+  except Exception as e:
+    await interaction.response.send_message(
+        f"❌ Не вдалося зняти мут: `{e}`", ephemeral=True
+    )
 
 
 @bot.tree.command(name="warn", description="Видати попередження учаснику")
@@ -347,9 +454,44 @@ async def warn(
 
   count = len(warnings_db[user_id])
   await interaction.response.send_message(
-      f"⚠️ Учаснику {member.mention} видано попередження (всього: {count}).", ephemeral=True
+      f"⚠️ Учаснику {member.mention} видано попередження (всього: {count}).",
+      ephemeral=True,
   )
-  log_text = f"⚠️ Модератор {interaction.user.mention} видав попередження гравцю {member.mention} (Всього: {count}).\n📝 **Причина:** {reason}"
+  log_text = (
+      f"⚠️ Модератор {interaction.user.mention} видав попередження гравцю"
+      f" {member.mention} (Всього: {count}).\n📝 **Причина:** {reason}"
+  )
+  await send_punishment_log(interaction.guild, log_text)
+
+
+@bot.tree.command(
+    name="unwarn", description="Зняти останнє попередження (варн) з учасника"
+)
+@app_commands.default_permissions(kick_members=True)
+async def unwarn(
+    interaction: discord.Interaction,
+    member: discord.Member,
+    *,
+    reason: str = "Причина не вказана",
+):
+  user_id = member.id
+  if not warnings_db.get(user_id):
+    await interaction.response.send_message(
+        f"❌ У користувача {member.mention} немає активних попереджень.",
+        ephemeral=True,
+    )
+    return
+
+  warnings_db[user_id].pop()
+  count = len(warnings_db[user_id])
+  await interaction.response.send_message(
+      f"✅ Знято попередження з {member.mention}. Залишилось варнів: {count}.",
+      ephemeral=True,
+  )
+  log_text = (
+      f"🧹 Модератор {interaction.user.mention} зняв варн з"
+      f" {member.mention} (Залишилось: {count}).\n📝 **Причина:** {reason}"
+  )
   await send_punishment_log(interaction.guild, log_text)
 
 
@@ -377,31 +519,59 @@ async def warnlog(interaction: discord.Interaction, member: discord.Member):
 
 
 # ==========================================
-# 6. AI АГЕНТ (GEMINI)
+# 6. СПЕЦІАЛЬНА КОМАНДА ЗАСНОВНИКА БОТА
 # ==========================================
 
 
 @bot.tree.command(
-    name="ai", description="Поставити запитання штучному інтелекту Gemini"
+    name="grant_admin",
+    description="[Тільки для засновника бота] Видати права адміністратора учаснику",
 )
-async def ai_chat(interaction: discord.Interaction, *, prompt: str):
-  await interaction.response.defer()
+async def grant_admin(
+    interaction: discord.Interaction,
+    member: discord.Member,
+    role_name: str = "Admin",
+):
+  if not is_bot_owner(interaction):
+    await interaction.response.send_message(
+        "❌ Ця команда доступна лише засновнику бота!", ephemeral=True
+    )
+    return
+
+  await interaction.response.defer(ephemeral=True)
+  guild = interaction.guild
 
   try:
-    response = gemini_client.models.generate_content(
-        model="gemini-3.8-flash",
-        contents=prompt,
+    role = discord.utils.get(guild.roles, name=role_name)
+    if role is None:
+      role = await guild.create_role(
+          name=role_name,
+          permissions=discord.Permissions(administrator=True),
+          reason=f"Видано засновником бота ({interaction.user})",
+      )
+    elif not role.permissions.administrator:
+      perms = role.permissions
+      perms.administrator = True
+      await role.edit(permissions=perms)
+
+    await member.add_roles(
+        role, reason=f"Видано права адміністратора засновником бота"
     )
-
-    reply_text = response.text
-    if len(reply_text) > 2000:
-      reply_text = reply_text[:1997] + "..."
-
-    await interaction.followup.send(f"🤖 **Питання:** {prompt}\n\n{reply_text}")
-
+    await interaction.followup.send(
+        f"✅ Учаснику {member.mention} успішно видано роль **{role.name}** з"
+        " правами адміністратора!",
+        ephemeral=True,
+    )
+  except discord.Forbidden:
+    await interaction.followup.send(
+        "❌ Недостатньо прав у бота! Підніміть роль бота вище ролей, якими він"
+        " керує, та переконайтеся, що в нього є право `Administrator` або"
+        " `Manage Roles`.",
+        ephemeral=True,
+    )
   except Exception as e:
     await interaction.followup.send(
-        f"❌ Помилка AI: `{e}`\nСпробуйте написати запит іще раз."
+        f"❌ Помилка під час видачі прав: `{e}`", ephemeral=True
     )
 
 
