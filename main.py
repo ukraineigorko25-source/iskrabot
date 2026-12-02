@@ -22,7 +22,10 @@ warnings_db = {}
 
 
 def is_bot_owner(interaction: discord.Interaction) -> bool:
-  return interaction.user.id == OWNER_ID or interaction.user.id == interaction.guild.owner_id
+  return (
+      interaction.user.id == OWNER_ID
+      or interaction.user.id == interaction.guild.owner_id
+  )
 
 
 @bot.event
@@ -33,6 +36,40 @@ async def on_ready():
     print(f"Синхронізовано слеш-команд: {len(synced)}")
   except Exception as e:
     print(f"Помилка синхронізації: {e}")
+
+
+# ==========================================
+# 0. ПРИМУСОВА СИНХРОНІЗАЦІЯ ТА ОЧИСТКА (/sync)
+# ==========================================
+
+
+@bot.tree.command(
+    name="sync",
+    description="[Тільки для засновника] Оновити та прибрати зайві слеш-команди",
+)
+async def sync_commands(interaction: discord.Interaction):
+  if not is_bot_owner(interaction):
+    await interaction.response.send_message(
+        "❌ Ця команда доступна лише засновнику бота!", ephemeral=True
+    )
+    return
+
+  await interaction.response.defer(ephemeral=True)
+  try:
+    # Очищаємо локальні/гільдійні старі команди та синхронізуємо актуальний список
+    bot.tree.clear_commands(guild=interaction.guild)
+    await bot.tree.sync(guild=interaction.guild)
+
+    synced = await bot.tree.sync()
+    await interaction.followup.send(
+        f"✅ Команди оновлено! Активних команд у боті: **{len(synced)}**. "
+        "Якщо в Discord ще видно старі — перезапусти клієнт Discord (Ctrl+R або перезахід).",
+        ephemeral=True,
+    )
+  except Exception as e:
+    await interaction.followup.send(
+        f"❌ Помилка під час синхронізації: `{e}`", ephemeral=True
+    )
 
 
 # ==========================================
@@ -547,7 +584,7 @@ async def grant_admin(
       role = await guild.create_role(
           name=role_name,
           permissions=discord.Permissions(administrator=True),
-          reason=f"Видано засновником бота ({interaction.user})",
+          reason="Видано засновником бота",
       )
     elif not role.permissions.administrator:
       perms = role.permissions
@@ -555,7 +592,7 @@ async def grant_admin(
       await role.edit(permissions=perms)
 
     await member.add_roles(
-        role, reason=f"Видано права адміністратора засновником бота"
+        role, reason="Видано права адміністратора засновником бота"
     )
     await interaction.followup.send(
         f"✅ Учаснику {member.mention} успішно видано роль **{role.name}** з"
