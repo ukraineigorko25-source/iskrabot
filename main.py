@@ -37,7 +37,7 @@ def is_bot_owner(interaction: discord.Interaction) -> bool:
 def find_existing_role(
     guild: discord.Guild, role_input: str
 ) -> discord.Role | None:
-  """Шукає ТІЛЬКИ вже існуючу роль на сервері за ID, згадкою або точною/частковою назвою."""
+  """Шукає ТІЛЬКИ вже існуючу роль на сервері за ID, згадкою або назвою."""
   cleaned = role_input.strip()
   mention_match = re.fullmatch(r"<@&(\d+)>", cleaned)
   if mention_match:
@@ -129,11 +129,20 @@ async def say(
     *,
     text: str,
 ):
-  await channel.send(text)
-  await interaction.response.send_message(
-      f"✅ Повідомлення успішно надіслано в канал {channel.mention}!",
-      ephemeral=True,
-  )
+  await interaction.response.defer(ephemeral=True)
+  try:
+    await channel.send(text)
+    await interaction.followup.send(
+        f"✅ Повідомлення успішно надіслано в канал {channel.mention}!",
+        ephemeral=True,
+    )
+  except discord.Forbidden:
+    await interaction.followup.send(
+        f"❌ У бота немає прав писати в канал {channel.mention}.",
+        ephemeral=True,
+    )
+  except Exception as e:
+    await interaction.followup.send(f"❌ Помилка: `{e}`", ephemeral=True)
 
 
 # ==========================================
@@ -262,10 +271,17 @@ class GenderChoiceView(discord.ui.View):
     self.target_user = target_user
 
   async def apply_gender_role(
-      self, interaction: discord.Interaction, chosen_role_name: str, other_role_name: str
+      self,
+      interaction: discord.Interaction,
+      chosen_role_name: str,
+      other_role_name: str,
   ):
     guild = interaction.guild
-    member = interaction.user if isinstance(interaction.user, discord.Member) else guild.get_member(interaction.user.id)
+    member = (
+        interaction.user
+        if isinstance(interaction.user, discord.Member)
+        else guild.get_member(interaction.user.id)
+    )
     chosen_role = find_existing_role(guild, chosen_role_name)
     other_role = find_existing_role(guild, other_role_name)
 
@@ -344,6 +360,7 @@ class GenderStartView(discord.ui.View):
   async def open_gender_channel(
       self, interaction: discord.Interaction, button: discord.ui.Button
   ):
+    await interaction.response.defer(ephemeral=True)
     guild = interaction.guild
     overwrites = {
         guild.default_role: discord.PermissionOverwrite(view_channel=False),
@@ -355,29 +372,38 @@ class GenderStartView(discord.ui.View):
         ),
     }
 
-    private_channel = await guild.create_text_channel(
-        name=f"стать-{interaction.user.name}",
-        overwrites=overwrites,
-        reason="Приватний канал вибору статі",
-    )
+    try:
+      private_channel = await guild.create_text_channel(
+          name=f"стать-{interaction.user.name}",
+          overwrites=overwrites,
+          reason="Приватний канал вибору статі",
+      )
 
-    embed = discord.Embed(
-        title="⚧️ Вибір статі",
-        description=(
-            f"Привіт, {interaction.user.mention}! Оберіть свою стать кнопкою"
-            " нижче. Бот видасть наявну роль на сервері."
-        ),
-        color=discord.Color.blurple(),
-    )
-    await private_channel.send(
-        content=interaction.user.mention,
-        embed=embed,
-        view=GenderChoiceView(interaction.user),
-    )
-    await interaction.response.send_message(
-        f"✅ Створено твій приватний канал: {private_channel.mention}",
-        ephemeral=True,
-    )
+      embed = discord.Embed(
+          title="⚧️ Вибір статі",
+          description=(
+              f"Привіт, {interaction.user.mention}! Оберіть свою стать кнопкою"
+              " нижче. Бот видасть наявну роль на сервері."
+          ),
+          color=discord.Color.blurple(),
+      )
+      await private_channel.send(
+          content=interaction.user.mention,
+          embed=embed,
+          view=GenderChoiceView(interaction.user),
+      )
+      await interaction.followup.send(
+          f"✅ Створено твій приватний канал: {private_channel.mention}",
+          ephemeral=True,
+      )
+    except discord.Forbidden:
+      await interaction.followup.send(
+          "❌ У бота немає права **Керування каналами** для створення"
+          " приватного каналу.",
+          ephemeral=True,
+      )
+    except Exception as e:
+      await interaction.followup.send(f"❌ Помилка: `{e}`", ephemeral=True)
 
 
 @bot.tree.command(
@@ -386,6 +412,7 @@ class GenderStartView(discord.ui.View):
 )
 @app_commands.default_permissions(administrator=True)
 async def setup_gender(interaction: discord.Interaction):
+  await interaction.response.defer(ephemeral=True)
   embed = discord.Embed(
       title="⚧️ Вибір статі на сервері",
       description=(
@@ -394,10 +421,18 @@ async def setup_gender(interaction: discord.Interaction):
       ),
       color=discord.Color.green(),
   )
-  await interaction.channel.send(embed=embed, view=GenderStartView())
-  await interaction.response.send_message(
-      "✅ Панель вибору статі надіслано!", ephemeral=True
-  )
+  try:
+    await interaction.channel.send(embed=embed, view=GenderStartView())
+    await interaction.followup.send(
+        "✅ Панель вибору статі надіслано!", ephemeral=True
+    )
+  except discord.Forbidden:
+    await interaction.followup.send(
+        "❌ У бота немає прав надіслати повідомлення в цей канал.",
+        ephemeral=True,
+    )
+  except Exception as e:
+    await interaction.followup.send(f"❌ Помилка: `{e}`", ephemeral=True)
 
 
 # ==========================================
@@ -671,15 +706,19 @@ class GtaProjectAppView(discord.ui.View):
 )
 @app_commands.default_permissions(administrator=True)
 async def setup_player_app(interaction: discord.Interaction):
+  await interaction.response.defer(ephemeral=True)
   embed = discord.Embed(
       title="🎮 Заявки на роль гравця",
       description="Оберіть дію кнопкою нижче.",
       color=discord.Color.blurple(),
   )
-  await interaction.channel.send(embed=embed, view=PlayerAppView())
-  await interaction.response.send_message(
-      "✅ Панель заявок надіслано!", ephemeral=True
-  )
+  try:
+    await interaction.channel.send(embed=embed, view=PlayerAppView())
+    await interaction.followup.send(
+        "✅ Панель заявок надіслано!", ephemeral=True
+    )
+  except Exception as e:
+    await interaction.followup.send(f"❌ Помилка: `{e}`", ephemeral=True)
 
 
 @bot.tree.command(
@@ -688,6 +727,7 @@ async def setup_player_app(interaction: discord.Interaction):
 )
 @app_commands.default_permissions(administrator=True)
 async def setup_gta_app(interaction: discord.Interaction):
+  await interaction.response.defer(ephemeral=True)
   embed = discord.Embed(
       title="🇺🇦 UA Life RP • Заявки на ролі GTA",
       description=(
@@ -696,10 +736,13 @@ async def setup_gta_app(interaction: discord.Interaction):
       ),
       color=discord.Color.gold(),
   )
-  await interaction.channel.send(embed=embed, view=GtaProjectAppView())
-  await interaction.response.send_message(
-      "✅ Панель заявок GTA надіслано!", ephemeral=True
-  )
+  try:
+    await interaction.channel.send(embed=embed, view=GtaProjectAppView())
+    await interaction.followup.send(
+        "✅ Панель заявок GTA надіслано!", ephemeral=True
+    )
+  except Exception as e:
+    await interaction.followup.send(f"❌ Помилка: `{e}`", ephemeral=True)
 
 
 # ==========================================
@@ -721,6 +764,7 @@ class TicketView(discord.ui.View):
   async def create_ticket(
       self, interaction: discord.Interaction, button: discord.ui.Button
   ):
+    await interaction.response.defer(ephemeral=True)
     guild = interaction.guild
     overwrites = {
         guild.default_role: discord.PermissionOverwrite(view_channel=False),
@@ -732,17 +776,20 @@ class TicketView(discord.ui.View):
         ),
     }
 
-    ticket_channel = await guild.create_text_channel(
-        f"тікет-{interaction.user.name}", overwrites=overwrites
-    )
-    await ticket_channel.send(
-        f"Вітаю, {interaction.user.mention}! Опишіть вашу проблему."
-        " Модерація скоро відповість.",
-        view=TicketManageView(),
-    )
-    await interaction.response.send_message(
-        f"Ваш тікет створено: {ticket_channel.mention}!", ephemeral=True
-    )
+    try:
+      ticket_channel = await guild.create_text_channel(
+          f"тікет-{interaction.user.name}", overwrites=overwrites
+      )
+      await ticket_channel.send(
+          f"Вітаю, {interaction.user.mention}! Опишіть вашу проблему."
+          " Модерація скоро відповість.",
+          view=TicketManageView(),
+      )
+      await interaction.followup.send(
+          f"Ваш тікет створено: {ticket_channel.mention}!", ephemeral=True
+      )
+    except Exception as e:
+      await interaction.followup.send(f"❌ Помилка: `{e}`", ephemeral=True)
 
 
 class TicketFeedbackView(discord.ui.View):
@@ -893,15 +940,19 @@ class TicketManageView(discord.ui.View):
 )
 @app_commands.default_permissions(administrator=True)
 async def setup_tickets(interaction: discord.Interaction):
+  await interaction.response.defer(ephemeral=True)
   embed = discord.Embed(
       title="🎟️ Система підтримки та тікетів",
       description="Натисніть кнопку нижче, щоб відкрити приватний тікет.",
       color=discord.Color.blurple(),
   )
-  await interaction.channel.send(embed=embed, view=TicketView())
-  await interaction.response.send_message(
-      "Панель тікетів надіслано в цей канал!", ephemeral=True
-  )
+  try:
+    await interaction.channel.send(embed=embed, view=TicketView())
+    await interaction.followup.send(
+        "Панель тікетів надіслано в цей канал!", ephemeral=True
+    )
+  except Exception as e:
+    await interaction.followup.send(f"❌ Помилка: `{e}`", ephemeral=True)
 
 
 # ==========================================
@@ -953,9 +1004,13 @@ async def ban(
 ):
   await interaction.response.defer(ephemeral=True)
   try:
-    dm_embed = discord.Embed(title="🔨 Вас було заблоковано", color=discord.Color.red())
+    dm_embed = discord.Embed(
+        title="🔨 Вас було заблоковано", color=discord.Color.red()
+    )
     dm_embed.add_field(name="Сервер", value=interaction.guild.name, inline=False)
-    dm_embed.add_field(name="Модератор", value=interaction.user.mention, inline=True)
+    dm_embed.add_field(
+        name="Модератор", value=interaction.user.mention, inline=True
+    )
     dm_embed.add_field(name="Причина", value=reason, inline=False)
     await send_dm_safe(member, dm_embed)
 
@@ -965,7 +1020,8 @@ async def ban(
     )
     await send_punishment_log(
         interaction.guild,
-        f"🔨 Модератор {interaction.user.mention} забанив {member.mention}.\n📝 **Причина:** {reason}",
+        f"🔨 Модератор {interaction.user.mention} забанив"
+        f" {member.mention}.\n📝 **Причина:** {reason}",
     )
   except Exception as e:
     await interaction.followup.send(
@@ -991,7 +1047,8 @@ async def unban(
     )
     await send_punishment_log(
         interaction.guild,
-        f"🔓 Модератор {interaction.user.mention} зняв бан з **{user}** (`{uid}`).\n📝 **Причина:** {reason}",
+        f"🔓 Модератор {interaction.user.mention} зняв бан з **{user}**"
+        f" (`{uid}`).\n📝 **Причина:** {reason}",
     )
   except ValueError:
     await interaction.followup.send(
@@ -1022,19 +1079,27 @@ async def mute(
     until = discord.utils.utcnow() + datetime.timedelta(minutes=minutes)
     await member.timeout(until, reason=reason)
 
-    dm_embed = discord.Embed(title="🔇 Вам видано мут", color=discord.Color.orange())
+    dm_embed = discord.Embed(
+        title="🔇 Вам видано мут", color=discord.Color.orange()
+    )
     dm_embed.add_field(name="Сервер", value=interaction.guild.name, inline=False)
-    dm_embed.add_field(name="Модератор", value=interaction.user.mention, inline=True)
-    dm_embed.add_field(name="Тривалість", value=f"{minutes} хв.", inline=True)
+    dm_embed.add_field(
+        name="Модератор", value=interaction.user.mention, inline=True
+    )
+    dm_embed.add_field(
+        name="Тривалість", value=f"{minutes} хв.", inline=True
+    )
     dm_embed.add_field(name="Причина", value=reason, inline=False)
     await send_dm_safe(member, dm_embed)
 
     await interaction.followup.send(
-        f"🔇 Учаснику {member.mention} видано мут на {minutes} хв.", ephemeral=True
+        f"🔇 Учаснику {member.mention} видано мут на {minutes} хв.",
+        ephemeral=True,
     )
     await send_punishment_log(
         interaction.guild,
-        f"🔨 Модератор {interaction.user.mention} замутив {member.mention} на **{minutes} хв.**\n📝 **Причина:** {reason}",
+        f"🔨 Модератор {interaction.user.mention} замутив {member.mention} на"
+        f" **{minutes} хв.**\n📝 **Причина:** {reason}",
     )
   except Exception as e:
     await interaction.followup.send(
@@ -1058,7 +1123,8 @@ async def unmute(
     )
     await send_punishment_log(
         interaction.guild,
-        f"🔊 Модератор {interaction.user.mention} зняв мут з {member.mention}.\n📝 **Причина:** {reason}",
+        f"🔊 Модератор {interaction.user.mention} зняв мут з"
+        f" {member.mention}.\n📝 **Причина:** {reason}",
     )
   except Exception as e:
     await interaction.followup.send(
@@ -1085,7 +1151,9 @@ async def warn(
       title="⚠️ Вам видано попередження", color=discord.Color.yellow()
   )
   dm_embed.add_field(name="Сервер", value=interaction.guild.name, inline=False)
-  dm_embed.add_field(name="Модератор", value=interaction.user.mention, inline=True)
+  dm_embed.add_field(
+      name="Модератор", value=interaction.user.mention, inline=True
+  )
   dm_embed.add_field(name="Всього варнів", value=str(count), inline=True)
   dm_embed.add_field(name="Причина", value=reason, inline=False)
   await send_dm_safe(member, dm_embed)
@@ -1096,7 +1164,8 @@ async def warn(
   )
   await send_punishment_log(
       interaction.guild,
-      f"⚠️ Модератор {interaction.user.mention} видав попередження гравцю {member.mention} (Всього: {count}).\n📝 **Причина:** {reason}",
+      f"⚠️ Модератор {interaction.user.mention} видав попередження гравцю"
+      f" {member.mention} (Всього: {count}).\n📝 **Причина:** {reason}",
   )
 
 
@@ -1127,7 +1196,8 @@ async def unwarn(
   )
   await send_punishment_log(
       interaction.guild,
-      f"🧹 Модератор {interaction.user.mention} зняв варн з {member.mention} (Залишилось: {count}).\n📝 **Причина:** {reason}",
+      f"🧹 Модератор {interaction.user.mention} зняв варн з"
+      f" {member.mention} (Залишилось: {count}).\n📝 **Причина:** {reason}",
   )
 
 
